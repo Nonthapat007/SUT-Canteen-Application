@@ -12,6 +12,7 @@ import {
   TextInput,
   TouchableOpacity,
   ScrollView,
+  Image,
   Alert,
   KeyboardAvoidingView,
   Keyboard,
@@ -204,9 +205,13 @@ export default function SignUpScreen({ onSignUpSuccess, onNavigateToSignIn }) {
         showsVerticalScrollIndicator={false}
         automaticallyAdjustKeyboardInsets={true}
       >
-        {/* Top Burger / Food Icon */}
+        {/* SUT Canteen Express Logo */}
       <View style={styles.topIconBox}>
-        <Icon name="burger" size={28} color={COLORS.primary} strokeWidth={2} />
+        <Image
+          source={require('../../../assets/logo.png')}
+          style={styles.brandLogoImage}
+          resizeMode="cover"
+        />
       </View>
 
       {/* Title & Subtitle */}
@@ -498,14 +503,21 @@ const styles = StyleSheet.create({
   topIconBox: {
     width: 60,
     height: 60,
-    borderRadius: 30,
+    borderRadius: 16,
+    overflow: 'hidden',
     backgroundColor: COLORS.primaryLight,
-    justifyContent: 'center',
-    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 94, 58, 0.18)',
     marginBottom: 16,
+    shadowColor: COLORS.primary,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.16,
+    shadowRadius: 6,
+    elevation: 3,
   },
-  burgerEmoji: {
-    fontSize: 26,
+  brandLogoImage: {
+    width: '100%',
+    height: '100%',
   },
   title: {
     color: COLORS.textPrimary,

@@ -404,40 +404,45 @@ export default function ProfileScreen({
     }
   };
 
+  const activeCustomCount = savedPreferences.filter((p) => p.enabled).length;
+  const favoritesCount = (favoriteDishes?.length || 0) + (favoriteStallIds?.length || 0);
+  const buildingDisplayName = (currentBuilding?.name || 'อาคารเรียนรวม 1').split(' (')[0];
+  const rewardTierLabel =
+    rewardsPoints >= 500 ? 'Gold' : rewardsPoints >= 100 ? 'Silver' : 'Member';
+
   return (
     <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
-      {/* 1. Top Bar: "Profile" title + GPS Location Pill (ข้างโปรไฟล์) + Gear settings icon */}
+      {/* 1. Top Header: Clean Title + Current Building Pill + Help Icon */}
       <View style={styles.topHeader}>
-        <View style={styles.headerTitleGroup}>
-          <Text style={styles.headerTitle}>Profile</Text>
+        <Text style={styles.headerTitle}>โปรไฟล์</Text>
 
-          {/* จุดอาคารปัจจุบัน (GPS Geofence) วางข้างหัวข้อ Profile ตามที่ผู้ใช้กำหนด มองเห็นและแตะเปลี่ยนง่าย */}
+        <View style={styles.headerRightGroup}>
           <TouchableOpacity
             style={styles.buildingLocationPill}
             onPress={() => setShowBuildingModal(true)}
             activeOpacity={0.75}
           >
-            <Icon name="location" size={11} color="#C2410C" variant="filled" />
+            <Icon name="location" size={12} color={COLORS.primary} variant="filled" />
             <Text style={styles.buildingLocationText} numberOfLines={1}>
-              {currentBuilding?.name || 'อาคารเรียนรวม 1 (B1)'}
+              {buildingDisplayName}
             </Text>
-            <Icon name="chevron-down" size={9} color="#EA580C" strokeWidth={2.5} />
+            <Icon name="chevron-down" size={10} color={COLORS.primary} strokeWidth={2.5} />
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.helpIconBtn}
+            onPress={() => setShowHelpModal(true)}
+            activeOpacity={0.75}
+            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+          >
+            <Icon name="help" size={18} color="#475569" strokeWidth={2} />
           </TouchableOpacity>
         </View>
-
-        <TouchableOpacity
-          style={styles.gearBtn}
-          onPress={() => setShowHelpModal(true)}
-          activeOpacity={0.7}
-        >
-          <Icon name="gear" size={18} color="#475569" strokeWidth={2} />
-        </TouchableOpacity>
       </View>
 
       <View style={styles.mainContent}>
-        {/* 2. User Hero Card with Overlapping Avatar & Floating Wallet Pill */}
+        {/* 2. Modern Profile Identity Card */}
         <View style={styles.heroCard}>
-          {/* Avatar Peeking Over Top with Pencil Edit Badge */}
           <TouchableOpacity
             style={styles.avatarTouchContainer}
             onPress={handleOpenEditProfile}
@@ -445,130 +450,156 @@ export default function ProfileScreen({
           >
             <View style={styles.avatarWrapper}>
               {sanitizeAvatarUri(currentUser?.avatarUri) ? (
-                <Image source={{ uri: sanitizeAvatarUri(currentUser.avatarUri) }} style={styles.avatarImage} />
+                <Image
+                  source={{ uri: sanitizeAvatarUri(currentUser.avatarUri) }}
+                  style={styles.avatarImage}
+                />
               ) : (
-                <Icon name="user" size={36} color={COLORS.primary} strokeWidth={2.2} />
+                <Icon name="user" size={32} color={COLORS.primary} strokeWidth={2.2} />
               )}
             </View>
             <View style={styles.avatarEditBadge}>
-              <Icon name="pencil" size={13} color="#FFFFFF" strokeWidth={2.5} />
+              <Icon name="pencil" size={11} color="#FFFFFF" strokeWidth={2.5} />
             </View>
           </TouchableOpacity>
 
-          {/* User Name & Faculty / Role */}
-          <Text style={styles.userName}>{currentUser?.fullName || 'ผู้ใช้งาน มทส.'}</Text>
-          <Text style={styles.userSubtitle}>
-            {currentUser?.studentId ? `ID: ${currentUser.studentId}` : (currentUser?.email || '')} {currentUser?.roleTitle ? `• ${currentUser.roleTitle}` : ''}
-          </Text>
+          <View style={styles.identityTextCol}>
+            <Text style={styles.userName} numberOfLines={1}>
+              {currentUser?.fullName || 'ผู้ใช้งาน มทส.'}
+            </Text>
+            <View style={styles.identityMetaRow}>
+              {currentUser?.studentId ? (
+                <View style={styles.idPill}>
+                  <Text style={styles.idPillText}>{currentUser.studentId}</Text>
+                </View>
+              ) : null}
+              <Text style={styles.userRoleText} numberOfLines={1}>
+                {currentUser?.roleTitle || (currentUser?.email || 'สมาชิก มทส.')}
+              </Text>
+            </View>
+          </View>
 
-          {/* Edit Profile Quick Action Pill */}
           <TouchableOpacity
             style={styles.quickEditBtn}
             onPress={handleOpenEditProfile}
-            activeOpacity={0.7}
+            activeOpacity={0.75}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
-            <Icon name="pencil" size={11} color={COLORS.primary} strokeWidth={2.5} />
-            <Text style={styles.quickEditText}>แก้ไขโปรไฟล์</Text>
+            <Icon name="pencil" size={12} color={COLORS.primary} strokeWidth={2.3} />
+            <Text style={styles.quickEditText}>แก้ไข</Text>
           </TouchableOpacity>
-
-          {/* Floating Balance & Rewards Card (Highlighted when funds are low) */}
-          <View style={styles.balancePillWrapper}>
-            {highlightWallet && (
-              <View style={styles.highlightNoticePill}>
-                <Icon name="bell" size={12} color="#FFFFFF" strokeWidth={2.5} style={{ marginRight: 5 }} />
-                <Text style={styles.highlightNoticeText}>
-                  ยอดเงินคงเหลือ ฿{walletBalance} • แตะที่นี่เพื่อเติมเงิน!
-                </Text>
-              </View>
-            )}
-
-            <TouchableOpacity
-              style={[
-                styles.balancePill,
-                highlightWallet && styles.balancePillHighlighted,
-              ]}
-              onPress={() => {
-                setShowTopUpModal(true);
-                if (typeof onResetHighlight === 'function') onResetHighlight();
-              }}
-              activeOpacity={0.88}
-            >
-              {/* Left Column: Wallet Balance */}
-              <View style={[styles.balanceCol, highlightWallet && styles.balanceColHighlighted]}>
-                <Text style={styles.balanceLabel}>Wallet Balance</Text>
-                <Text style={[styles.balanceValue, highlightWallet && styles.balanceValueAlert]}>
-                  ฿{walletBalance}
-                </Text>
-                <Text style={[styles.topUpHint, highlightWallet && styles.topUpHintHighlighted]}>
-                  {highlightWallet ? 'แตะเพื่อเติมเงินทันที' : '+ แตะเพื่อเติมเงิน'}
-                </Text>
-              </View>
-
-              {/* Middle Divider */}
-              <View style={styles.balanceDivider} />
-
-              {/* Right Column: SUT Rewards */}
-              <View style={styles.balanceCol}>
-                <Text style={styles.balanceLabel}>SUT Rewards</Text>
-                <Text style={styles.rewardsValue}>
-                  {rewardsPoints.toLocaleString()} <Text style={styles.ptsText}>pts</Text>
-                </Text>
-                <Text style={styles.rewardTierHint}>ระดับ Gold Member</Text>
-              </View>
-            </TouchableOpacity>
-          </View>
         </View>
 
-        {/* 3. Quick Actions Section */}
+        {/* Low Balance Attention Banner (only when redirected for top-up) */}
+        {highlightWallet && (
+          <TouchableOpacity
+            style={styles.highlightNoticePill}
+            onPress={() => {
+              setShowTopUpModal(true);
+              if (typeof onResetHighlight === 'function') onResetHighlight();
+            }}
+            activeOpacity={0.85}
+          >
+            <Icon name="bell" size={13} color="#FFFFFF" strokeWidth={2.5} style={{ marginRight: 6 }} />
+            <Text style={styles.highlightNoticeText}>
+              ยอดเงินคงเหลือ ฿{walletBalance} แตะที่นี่เพื่อเติมเงิน
+            </Text>
+          </TouchableOpacity>
+        )}
+
+        {/* 3. Modern Bento Wallet & Rewards Grid */}
+        <View style={styles.financeGrid}>
+          {/* Left: Dark Sleek Wallet Card */}
+          <TouchableOpacity
+            style={[
+              styles.walletBentoCard,
+              highlightWallet && styles.walletBentoCardHighlighted,
+            ]}
+            onPress={() => {
+              setShowTopUpModal(true);
+              if (typeof onResetHighlight === 'function') onResetHighlight();
+            }}
+            activeOpacity={0.88}
+          >
+            <View style={styles.bentoTopRow}>
+              <View style={styles.walletBadgeCircle}>
+                <Icon name="wallet" size={15} color="#FFFFFF" variant="filled" />
+              </View>
+              <Text style={styles.walletBentoLabel}>กระเป๋าเงิน</Text>
+            </View>
+
+            <Text
+              style={[styles.walletBentoValue, highlightWallet && styles.balanceValueAlert]}
+              numberOfLines={1}
+            >
+              ฿{walletBalance.toLocaleString()}
+            </Text>
+
+            <View style={styles.topUpActionChip}>
+              <Icon name="plus" size={11} color="#FFFFFF" strokeWidth={2.8} />
+              <Text style={styles.topUpActionChipText}>เติมเงิน</Text>
+            </View>
+          </TouchableOpacity>
+
+          {/* Right: Clean SUT Points Card */}
+          <TouchableOpacity
+            style={styles.rewardsBentoCard}
+            onPress={onNavigateOrders}
+            activeOpacity={0.88}
+          >
+            <View style={styles.bentoTopRow}>
+              <View style={styles.rewardsBadgeCircle}>
+                <Icon name="gift" size={15} color={COLORS.primary} strokeWidth={2.2} />
+              </View>
+              <Text style={styles.rewardsBentoLabel}>แต้มสะสม</Text>
+            </View>
+
+            <View style={styles.rewardsValRow}>
+              <Text style={styles.rewardsBentoValue}>{rewardsPoints.toLocaleString()}</Text>
+              <Text style={styles.ptsText}>แต้ม</Text>
+            </View>
+
+            <View style={styles.tierChip}>
+              <Text style={styles.tierChipText}>ระดับ {rewardTierLabel}</Text>
+            </View>
+          </TouchableOpacity>
+        </View>
+
+        {/* 4. Quick Actions Section */}
         <View style={styles.sectionContainer}>
-          <Text style={styles.sectionHeading}>Quick Actions</Text>
+          <Text style={styles.sectionHeading}>ทางลัด</Text>
           <View style={styles.quickActionsRow}>
-            {/* Action 1: Order History & Reorder */}
             <TouchableOpacity
               style={styles.actionCard}
               onPress={onNavigateOrders}
               activeOpacity={0.85}
             >
               <View style={styles.iconCircleBlue}>
-                <Icon name="refresh" size={20} color="#2563EB" strokeWidth={2.2} />
+                <Icon name="refresh" size={18} color="#2563EB" strokeWidth={2.2} />
               </View>
-              <Text style={styles.actionCardTitle}>Order History & Reorder</Text>
+              <Text style={styles.actionCardTitle}>ประวัติและสั่งซ้ำ</Text>
+              <Text style={styles.actionCardSub}>ติดตามคิวและรายการเดิม</Text>
             </TouchableOpacity>
 
-            {/* Action 2: Favorites */}
             <TouchableOpacity
               style={styles.actionCard}
               onPress={() => setShowFavoritesModal(true)}
               activeOpacity={0.85}
             >
               <View style={styles.iconCirclePink}>
-                <Icon name="heart" size={20} color="#E11D48" variant="filled" />
+                <Icon name="heart" size={18} color="#E11D48" variant="filled" />
               </View>
-              <Text style={styles.actionCardTitle}>Favorites</Text>
+              <Text style={styles.actionCardTitle}>รายการโปรด</Text>
+              <Text style={styles.actionCardSub}>
+                {favoritesCount > 0 ? `${favoritesCount} รายการที่บันทึก` : 'ร้านและเมนูที่ถูกใจ'}
+              </Text>
             </TouchableOpacity>
           </View>
         </View>
 
-        {/* 4. Settings Group */}
+        {/* 5. Grouped Settings Card (5 Core Settings - No Redundant Edit Row) */}
+        <Text style={styles.sectionHeading}>การตั้งค่า</Text>
         <View style={styles.settingsGroupCard}>
-          {/* Row: Edit Profile */}
-          <TouchableOpacity
-            style={styles.settingRow}
-            onPress={handleOpenEditProfile}
-            activeOpacity={0.7}
-          >
-            <View style={styles.settingLeft}>
-              <Icon name="pencil" size={19} color="#475569" strokeWidth={2} />
-              <View style={styles.settingTextCol}>
-                <Text style={styles.settingLabel}>Edit Profile</Text>
-                <Text style={styles.settingSub}>แก้ไขชื่อ, เบอร์โทร, อีเมล, เพศ, รูปภาพ</Text>
-              </View>
-            </View>
-            <Icon name="chevron-right" size={16} color="#94A3B8" strokeWidth={2.5} />
-          </TouchableOpacity>
-
-          <View style={styles.rowDivider} />
-
           {/* Row 1: Notifications */}
           <TouchableOpacity
             style={styles.settingRow}
@@ -576,16 +607,13 @@ export default function ProfileScreen({
             activeOpacity={0.7}
           >
             <View style={styles.settingLeft}>
-              <Icon
-                name="bell"
-                size={19}
-                color="#475569"
-                strokeWidth={2}
-              />
+              <View style={styles.settingIconBox}>
+                <Icon name="bell" size={17} color="#475569" strokeWidth={2} />
+              </View>
               <View style={styles.settingTextCol}>
-                <Text style={styles.settingLabel}>Notifications</Text>
-                <Text style={styles.settingSub}>
-                  {notificationsEnabled ? 'เปิดรับแจ้งเตือนสถานะอาหาร & ส่วนลด' : 'ปิดการแจ้งเตือน'}
+                <Text style={styles.settingLabel}>การแจ้งเตือน</Text>
+                <Text style={styles.settingSub} numberOfLines={1}>
+                  {notificationsEnabled ? 'สถานะอาหารและโปรโมชั่น' : 'ปิดการแจ้งเตือน'}
                 </Text>
               </View>
             </View>
@@ -618,17 +646,24 @@ export default function ProfileScreen({
             activeOpacity={0.7}
           >
             <View style={styles.settingLeft}>
-              <Icon name="sliders" size={19} color="#475569" strokeWidth={2} />
+              <View style={styles.settingIconBox}>
+                <Icon name="sliders" size={17} color="#475569" strokeWidth={2} />
+              </View>
               <View style={styles.settingTextCol}>
-                <Text style={styles.settingLabel}>Saved Customizations</Text>
-                <Text style={styles.settingSub}>
-                  {savedPreferences.filter((p) => p.enabled).length > 0
-                    ? `${savedPreferences.filter((p) => p.enabled).length} รายการที่เปิดใช้งาน (เช่น ไม่ใส่ถั่วงอก, เผ็ดน้อย)`
-                    : 'กำหนดรสชาติและตัวเลือกอาหารอัตโนมัติ'}
+                <Text style={styles.settingLabel}>ตัวเลือกอาหารประจำ</Text>
+                <Text style={styles.settingSub} numberOfLines={1}>
+                  ตั้งค่ารสชาติและตัวเลือกอัตโนมัติ
                 </Text>
               </View>
             </View>
-            <Icon name="chevron-right" size={16} color="#94A3B8" strokeWidth={2.5} />
+            <View style={styles.settingRight}>
+              {activeCustomCount > 0 && (
+                <View style={styles.countBadge}>
+                  <Text style={styles.countBadgeText}>{activeCustomCount}</Text>
+                </View>
+              )}
+              <Icon name="chevron-right" size={16} color="#94A3B8" strokeWidth={2.4} />
+            </View>
           </TouchableOpacity>
 
           <View style={styles.rowDivider} />
@@ -640,15 +675,19 @@ export default function ProfileScreen({
             activeOpacity={0.7}
           >
             <View style={styles.settingLeft}>
-              <Icon name="globe" size={19} color="#475569" strokeWidth={2} />
+              <View style={styles.settingIconBox}>
+                <Icon name="globe" size={17} color="#475569" strokeWidth={2} />
+              </View>
               <View style={styles.settingTextCol}>
-                <Text style={styles.settingLabel}>Language</Text>
-                <Text style={styles.settingSub}>ภาษาของระบบแอปพลิเคชัน</Text>
+                <Text style={styles.settingLabel}>ภาษา</Text>
+                <Text style={styles.settingSub} numberOfLines={1}>
+                  ภาษาของระบบแอปพลิเคชัน
+                </Text>
               </View>
             </View>
             <View style={styles.settingRight}>
               <Text style={styles.languageText}>{language}</Text>
-              <Icon name="chevron-right" size={16} color="#94A3B8" strokeWidth={2.5} />
+              <Icon name="chevron-right" size={16} color="#94A3B8" strokeWidth={2.4} />
             </View>
           </TouchableOpacity>
 
@@ -661,13 +700,17 @@ export default function ProfileScreen({
             activeOpacity={0.7}
           >
             <View style={styles.settingLeft}>
-              <Icon name="lock" size={19} color="#475569" strokeWidth={2} />
+              <View style={styles.settingIconBox}>
+                <Icon name="lock" size={17} color="#475569" strokeWidth={2} />
+              </View>
               <View style={styles.settingTextCol}>
-                <Text style={styles.settingLabel}>Privacy & Security</Text>
-                <Text style={styles.settingSub}>เปลี่ยนรหัสผ่าน, ความปลอดภัย, PDPA</Text>
+                <Text style={styles.settingLabel}>ความปลอดภัยและรหัสผ่าน</Text>
+                <Text style={styles.settingSub} numberOfLines={1}>
+                  เปลี่ยนรหัสผ่าน, ความเป็นส่วนตัว, PDPA
+                </Text>
               </View>
             </View>
-            <Icon name="chevron-right" size={16} color="#94A3B8" strokeWidth={2.5} />
+            <Icon name="chevron-right" size={16} color="#94A3B8" strokeWidth={2.4} />
           </TouchableOpacity>
 
           <View style={styles.rowDivider} />
@@ -679,25 +722,29 @@ export default function ProfileScreen({
             activeOpacity={0.7}
           >
             <View style={styles.settingLeft}>
-              <Icon name="help" size={19} color="#475569" strokeWidth={2} />
+              <View style={styles.settingIconBox}>
+                <Icon name="help" size={17} color="#475569" strokeWidth={2} />
+              </View>
               <View style={styles.settingTextCol}>
-                <Text style={styles.settingLabel}>Help Center</Text>
-                <Text style={styles.settingSub}>คำถามที่พบบ่อย (FAQs), ติดต่อเจ้าหน้าที่</Text>
+                <Text style={styles.settingLabel}>ศูนย์ช่วยเหลือ</Text>
+                <Text style={styles.settingSub} numberOfLines={1}>
+                  คำถามที่พบบ่อย, ติดต่อเจ้าหน้าที่
+                </Text>
               </View>
             </View>
-            <Icon name="chevron-right" size={16} color="#94A3B8" strokeWidth={2.5} />
+            <Icon name="chevron-right" size={16} color="#94A3B8" strokeWidth={2.4} />
           </TouchableOpacity>
         </View>
 
-        {/* Log Out Button matching Reference (Soft Pink/Red tone) */}
+        {/* Log Out Button */}
         <TouchableOpacity style={styles.logoutBtn} onPress={onLogout} activeOpacity={0.85}>
           <View style={styles.logoutContent}>
             <Icon name="logout" size={17} color="#E11D48" strokeWidth={2.2} />
-            <Text style={styles.logoutText}>Log Out</Text>
+            <Text style={styles.logoutText}>ออกจากระบบ</Text>
           </View>
         </TouchableOpacity>
 
-        <View style={{ height: 30 }} />
+        <View style={{ height: 100 }} />
       </View>
 
       {/* MODAL 1: Top Up Wallet (Custom Input + Quick Preset Chips matching User Request) */}
@@ -1630,109 +1677,86 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 16,
     paddingTop: 16,
-    paddingBottom: 8,
-    backgroundColor: '#F8FAFC',
-  },
-  headerTitleGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    flex: 1,
-    minWidth: 0,
-    marginRight: 8,
+    paddingBottom: 12,
+    backgroundColor: '#FFFFFF',
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
   },
   headerTitle: {
     ...TYPOGRAPHY.black,
     color: '#0F172A',
-    fontSize: 24,
-    letterSpacing: -0.5,
+    fontSize: 22,
+    letterSpacing: -0.3,
   },
-  // GPS Location Pill beside Profile (ข้างโปรไฟล์)
+  headerRightGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexShrink: 1,
+  },
   buildingLocationPill: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#FFF7ED',
     borderWidth: 1,
     borderColor: '#FED7AA',
-    borderRadius: 14,
-    paddingVertical: 5,
-    paddingHorizontal: 8,
-    gap: 4,
-    flexShrink: 1,
-    maxWidth: 190,
-  },
-  buildingLocationIcon: {
-    fontSize: 11,
+    borderRadius: 16,
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    gap: 5,
+    maxWidth: 195,
   },
   buildingLocationText: {
     ...TYPOGRAPHY.bold,
     color: '#C2410C',
-    fontSize: 11,
+    fontSize: 11.5,
     flexShrink: 1,
   },
-  buildingChevron: {
-    color: '#EA580C',
-    fontSize: 10,
-    ...TYPOGRAPHY.bold,
-  },
-  gearBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
+  helpIconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     backgroundColor: '#F1F5F9',
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 1,
     borderColor: '#E2E8F0',
   },
-  gearIcon: {
-    fontSize: 17,
-  },
   mainContent: {
     paddingHorizontal: 16,
-    paddingTop: 6,
+    paddingTop: 16,
   },
-  // Hero Card
+  // Modern Horizontal Profile Identity Card
   heroCard: {
-    backgroundColor: '#FFEFE7', // Warm peach tone matching screenshot
-    borderRadius: 24,
-    paddingTop: 48,
-    paddingBottom: 16,
-    paddingHorizontal: 16,
-    marginTop: 40,
-    marginBottom: 20,
-    position: 'relative',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 16,
+    marginBottom: 14,
+    flexDirection: 'row',
     alignItems: 'center',
+    gap: 14,
     borderWidth: 1,
-    borderColor: '#FED7AA',
-    shadowColor: COLORS.primary,
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.08,
-    shadowRadius: 14,
-    elevation: 3,
+    borderColor: '#E2E8F0',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.04,
+    shadowRadius: 10,
+    elevation: 2,
   },
   avatarTouchContainer: {
-    position: 'absolute',
-    top: -38,
-    alignSelf: 'center',
-    width: 76,
-    height: 76,
+    position: 'relative',
+    width: 64,
+    height: 64,
     alignItems: 'center',
     justifyContent: 'center',
-    zIndex: 10,
   },
   avatarWrapper: {
-    width: 76,
-    height: 76,
-    borderRadius: 38,
-    borderWidth: 4,
-    borderColor: '#FFFFFF',
-    backgroundColor: '#FED7AA',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.15,
-    shadowRadius: 8,
-    elevation: 5,
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    borderWidth: 2.5,
+    borderColor: '#FED7AA',
+    backgroundColor: '#FFF7ED',
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1740,39 +1764,60 @@ const styles = StyleSheet.create({
   avatarImage: {
     width: '100%',
     height: '100%',
-    borderRadius: 38,
+    borderRadius: 32,
   },
   avatarEditBadge: {
     position: 'absolute',
-    bottom: -1,
-    right: -1,
+    bottom: -2,
+    right: -2,
     backgroundColor: COLORS.primary,
-    width: 26,
-    height: 26,
-    borderRadius: 13,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 2.5,
+    borderWidth: 2,
     borderColor: '#FFFFFF',
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 4,
-    elevation: 6,
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.2,
+    shadowRadius: 3,
+    elevation: 4,
+  },
+  identityTextCol: {
+    flex: 1,
+    minWidth: 0,
   },
   userName: {
     ...TYPOGRAPHY.black,
     color: '#0F172A',
-    fontSize: 20,
-    marginBottom: 2,
-    textAlign: 'center',
+    fontSize: 18,
+    marginBottom: 4,
   },
-  userSubtitle: {
+  identityMetaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexWrap: 'wrap',
+  },
+  idPill: {
+    backgroundColor: '#F1F5F9',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  idPillText: {
+    ...TYPOGRAPHY.bold,
+    color: '#475569',
+    fontSize: 11,
+  },
+  userRoleText: {
     ...TYPOGRAPHY.medium,
     color: '#64748B',
     fontSize: 12,
-    marginBottom: 8,
-    textAlign: 'center',
+    flexShrink: 1,
   },
   quickEditBtn: {
     flexDirection: 'row',
@@ -1782,126 +1827,158 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#FED7AA',
     borderRadius: 12,
-    paddingVertical: 4,
+    paddingVertical: 7,
     paddingHorizontal: 10,
-    marginBottom: 16,
   },
   quickEditText: {
     ...TYPOGRAPHY.bold,
     color: COLORS.primary,
-    fontSize: 11,
-  },
-  // Balance Floating Pill
-  balancePillWrapper: {
-    width: '100%',
-    position: 'relative',
-  },
-  balancePill: {
-    width: '100%',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    borderWidth: 1,
-    borderColor: 'rgba(254, 215, 170, 0.5)',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 6,
-    elevation: 2,
-  },
-  balancePillHighlighted: {
-    borderColor: '#FF5E3A',
-    borderWidth: 2.5,
-    backgroundColor: '#FFF7ED',
-    shadowColor: '#FF5E3A',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.35,
-    shadowRadius: 10,
-    elevation: 6,
-  },
-  balanceCol: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  balanceColHighlighted: {
-    backgroundColor: 'rgba(255, 94, 58, 0.12)',
-    borderRadius: 12,
-    paddingVertical: 6,
-    paddingHorizontal: 8,
-  },
-  balanceLabel: {
-    ...TYPOGRAPHY.medium,
-    color: '#64748B',
-    fontSize: 11,
-    marginBottom: 2,
-  },
-  balanceValue: {
-    ...TYPOGRAPHY.black,
-    color: '#EA580C',
-    fontSize: 20,
-  },
-  balanceValueAlert: {
-    ...TYPOGRAPHY.black,
-    color: '#DC2626',
-  },
-  topUpHint: {
-    ...TYPOGRAPHY.bold,
-    color: COLORS.primary,
-    fontSize: 9,
-    marginTop: 2,
-  },
-  topUpHintHighlighted: {
-    ...TYPOGRAPHY.black,
-    color: '#EA580C',
-    fontSize: 10,
-    marginTop: 2,
+    fontSize: 12,
   },
   highlightNoticePill: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#EA580C',
-    paddingVertical: 6,
+    paddingVertical: 8,
     paddingHorizontal: 14,
-    borderRadius: 20,
-    marginBottom: 8,
-    alignSelf: 'center',
+    borderRadius: 14,
+    marginBottom: 12,
     shadowColor: '#EA580C',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.25,
-    shadowRadius: 4,
+    shadowRadius: 5,
     elevation: 3,
   },
   highlightNoticeText: {
-    ...TYPOGRAPHY.extraBold,
+    ...TYPOGRAPHY.bold,
     color: '#FFFFFF',
-    fontSize: 11,
+    fontSize: 12,
   },
-  balanceDivider: {
-    width: 1,
-    height: 38,
-    backgroundColor: '#E2E8F0',
-    marginHorizontal: 8,
+  // Bento Finance Cards
+  financeGrid: {
+    flexDirection: 'row',
+    gap: 12,
+    marginBottom: 20,
   },
-  rewardsValue: {
+  walletBentoCard: {
+    flex: 1.15,
+    backgroundColor: '#0F172A',
+    borderRadius: 20,
+    padding: 15,
+    justifyContent: 'space-between',
+    minHeight: 124,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.16,
+    shadowRadius: 12,
+    elevation: 4,
+  },
+  walletBentoCardHighlighted: {
+    borderWidth: 2.5,
+    borderColor: COLORS.primary,
+  },
+  bentoTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  walletBadgeCircle: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: COLORS.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  walletBentoLabel: {
+    ...TYPOGRAPHY.medium,
+    color: '#CBD5E1',
+    fontSize: 12,
+  },
+  walletBentoValue: {
     ...TYPOGRAPHY.black,
-    color: '#EA580C',
-    fontSize: 20,
+    color: '#FFFFFF',
+    fontSize: 24,
+    marginVertical: 6,
+  },
+  balanceValueAlert: {
+    color: '#FCA5A5',
+  },
+  topUpActionChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 4,
+    backgroundColor: COLORS.primary,
+    paddingVertical: 5,
+    paddingHorizontal: 11,
+    borderRadius: 10,
+  },
+  topUpActionChipText: {
+    ...TYPOGRAPHY.bold,
+    color: '#FFFFFF',
+    fontSize: 11.5,
+  },
+  rewardsBentoCard: {
+    flex: 1,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 15,
+    justifyContent: 'space-between',
+    minHeight: 124,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    elevation: 2,
+  },
+  rewardsBadgeCircle: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#FFF7ED',
+    borderWidth: 1,
+    borderColor: '#FED7AA',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  rewardsBentoLabel: {
+    ...TYPOGRAPHY.medium,
+    color: '#64748B',
+    fontSize: 12,
+  },
+  rewardsValRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 4,
+    marginVertical: 6,
+  },
+  rewardsBentoValue: {
+    ...TYPOGRAPHY.black,
+    color: '#0F172A',
+    fontSize: 24,
   },
   ptsText: {
     ...TYPOGRAPHY.bold,
-    fontSize: 11,
-    color: '#EA580C',
+    fontSize: 12,
+    color: '#64748B',
   },
-  rewardTierHint: {
+  tierChip: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#ECFDF5',
+    paddingVertical: 4,
+    paddingHorizontal: 9,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+  },
+  tierChipText: {
     ...TYPOGRAPHY.bold,
     color: '#059669',
-    fontSize: 9,
-    marginTop: 2,
+    fontSize: 11,
   },
   // Quick Actions
   sectionContainer: {
@@ -1910,8 +1987,8 @@ const styles = StyleSheet.create({
   sectionHeading: {
     ...TYPOGRAPHY.extraBold,
     color: '#0F172A',
-    fontSize: 17,
-    marginBottom: 12,
+    fontSize: 15,
+    marginBottom: 10,
   },
   quickActionsRow: {
     flexDirection: 'row',
@@ -1921,106 +1998,123 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#FFFFFF',
     borderRadius: 18,
-    padding: 16,
+    padding: 15,
     borderWidth: 1,
-    borderColor: '#F1F5F9',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.04,
-    shadowRadius: 8,
-    elevation: 2,
-    minHeight: 110,
-    justifyContent: 'space-between',
+    borderColor: '#E2E8F0',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.03,
+    shadowRadius: 6,
+    elevation: 1,
   },
   iconCircleBlue: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 38,
+    height: 38,
+    borderRadius: 12,
     backgroundColor: '#EFF6FF',
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 12,
+    marginBottom: 10,
   },
   iconCirclePink: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 38,
+    height: 38,
+    borderRadius: 12,
     backgroundColor: '#FFF1F2',
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 12,
-  },
-  actionCardIcon: {
-    fontSize: 18,
+    marginBottom: 10,
   },
   actionCardTitle: {
-    ...TYPOGRAPHY.extraBold,
+    ...TYPOGRAPHY.bold,
     color: '#0F172A',
-    fontSize: 13,
-    lineHeight: 18,
+    fontSize: 13.5,
+    marginBottom: 2,
+  },
+  actionCardSub: {
+    ...TYPOGRAPHY.regular,
+    color: '#64748B',
+    fontSize: 11,
   },
   // Settings Group Card
   settingsGroupCard: {
     backgroundColor: '#FFFFFF',
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: '#F1F5F9',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.04,
+    borderColor: '#E2E8F0',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.03,
     shadowRadius: 8,
-    elevation: 2,
-    marginBottom: 16,
+    elevation: 1,
+    marginBottom: 18,
     overflow: 'hidden',
   },
   settingRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingVertical: 14,
-    paddingHorizontal: 16,
+    paddingVertical: 13,
+    paddingHorizontal: 14,
   },
   settingLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
     flex: 1,
+    minWidth: 0,
   },
-  settingIcon: {
-    fontSize: 18,
-    width: 24,
-    textAlign: 'center',
+  settingIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  settingTextCol: {
+    flex: 1,
+    minWidth: 0,
   },
   settingLabel: {
     ...TYPOGRAPHY.bold,
     color: '#0F172A',
-    fontSize: 14,
+    fontSize: 13.5,
   },
   settingSub: {
     ...TYPOGRAPHY.regular,
-    color: '#94A3B8',
+    color: '#64748B',
     fontSize: 11,
     marginTop: 2,
   },
   settingRight: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 8,
+    marginLeft: 8,
+  },
+  countBadge: {
+    backgroundColor: COLORS.primaryLight,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 10,
+  },
+  countBadgeText: {
+    ...TYPOGRAPHY.bold,
+    color: COLORS.primary,
+    fontSize: 11,
   },
   languageText: {
     ...TYPOGRAPHY.medium,
-    color: '#94A3B8',
+    color: '#64748B',
     fontSize: 12,
-  },
-  settingChevron: {
-    ...TYPOGRAPHY.bold,
-    color: '#94A3B8',
-    fontSize: 18,
   },
   rowDivider: {
     height: 1,
     backgroundColor: '#F1F5F9',
-    marginLeft: 52,
+    marginLeft: 62,
   },
   // Merchant Card
   merchantCard: {

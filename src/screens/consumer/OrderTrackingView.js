@@ -1,5 +1,5 @@
 // Consumer Orders & Activity Screen with Food-First Visuals & SUT Canteen Design System
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -10,8 +10,9 @@ import {
   Image,
   Modal,
 } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { COLORS } from '../../constants/colors';
-import { FONT_FAMILY, TYPOGRAPHY } from '../../constants/typography';
+import { TYPOGRAPHY } from '../../constants/typography';
 import DigitalPassModal from '../../components/DigitalPassModal';
 import Icon from '../../components/common/Icon';
 import { getFoodImageFallback, getStallImageFallback } from '../../utils/imageUtils';
@@ -19,9 +20,14 @@ import { getFoodImageFallback, getStallImageFallback } from '../../utils/imageUt
 /**
  * Image thumbnail with error fallback handling
  */
-function OrderStallThumbnail({ uri, fallbackUri, isGrabAndGo, size = 64 }) {
+function OrderStallThumbnail({ uri, fallbackUri, isGrabAndGo, size = 68 }) {
   const [currentUri, setCurrentUri] = useState(uri);
   const [hasError, setHasError] = useState(false);
+
+  useEffect(() => {
+    setCurrentUri(uri);
+    setHasError(false);
+  }, [uri]);
 
   return (
     <View style={[styles.thumbnailWrapper, { width: size, height: size }]}>
@@ -61,6 +67,35 @@ export default function OrderTrackingView({
   const [showRewardsModal, setShowRewardsModal] = useState(false);
   const [activeFilter, setActiveFilter] = useState('all'); // 'all' | 'active' | 'completed'
   const [ratings, setRatings] = useState({}); // { [orderId]: number }
+  const [inlineToast, setInlineToast] = useState('');
+
+  const userKey = (currentUser?.email || currentUser?.id || 'guest')
+    .toLowerCase()
+    .replace(/[^a-z0-9_.-]/g, '_');
+  const ratingsStorageKey = `@sut_order_ratings_${userKey}`;
+
+  useEffect(() => {
+    let active = true;
+    AsyncStorage.getItem(ratingsStorageKey)
+      .then((raw) => {
+        if (!active || !raw) return;
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          setRatings(parsed);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [ratingsStorageKey]);
+
+  const showQuickToast = (msg) => {
+    setInlineToast(msg);
+    setTimeout(() => {
+      setInlineToast((curr) => (curr === msg ? '' : curr));
+    }, 3000);
+  };
 
   // Separate active in-progress orders from completed past orders
   const activeOrders = orders.filter(
@@ -88,44 +123,78 @@ export default function OrderTrackingView({
     }
   };
 
-  // Resolve best matching stall / food image for an order
-  const getOrderImage = (order) => {
-    if (order.stallImage || order.stallImageUrl) {
-      return order.stallImage || order.stallImageUrl;
+  // Normalize Thai canteen name consistently across legacy and live orders
+  const getThaiCanteenName = (order) => {
+    if (canteens && canteens.length > 0) {
+      const matched = canteens.find(
+        (c) =>
+          (order.canteenId && c.id === order.canteenId) ||
+          (order.canteenName && (c.name === order.canteenName || c.thaiName === order.canteenName))
+      );
+      if (matched?.thaiName) return matched.thaiName;
     }
-    if (order.items?.[0]?.image || order.items?.[0]?.imageUrl) {
-      return order.items[0].image || order.items[0].imageUrl;
+    const raw = order.canteenName || '';
+    if (raw === 'Kasalong Canteen') return 'โรงอาหารกาสะลองคำ';
+    if (raw === 'Prao Saed Thong Canteen') return 'โรงอาหารพราวแสดทอง';
+    if (raw === 'Krua Than Thao Canteen') return 'โรงอาหารครัวท่านท้าว';
+    if (raw === 'Don Tawan Canteen') return 'โรงอาหารดอนตะวัน';
+    if (raw === 'Den Thong Kwao Canteen') return 'โรงอาหารเด่นทองกวาว';
+    return raw || 'โรงอาหาร มทส.';
+  };
+
+  // Resolve Food-First image for an order (prioritize dish photo over stall graphic)
+  const getOrderImage = (order) => {
+    if (order.items?.[0]?.imageUrl || order.items?.[0]?.image) {
+      return order.items[0].imageUrl || order.items[0].image;
     }
 
-    // Match stall in stalls array
+    const firstFood = order.items?.[0]?.name || '';
+
+    // Match stall & menu photo in live stalls array
     if (stalls && stalls.length > 0) {
-      const matched = stalls.find(
+      const matchedStall = stalls.find(
         (s) =>
           (order.stallId && s.id === order.stallId) ||
-          (order.stallName && (
-            s.thaiName === order.stallName ||
-            s.name === order.stallName ||
-            order.stallName.includes(s.thaiName) ||
-            (s.thaiName && s.thaiName.includes(order.stallName))
-          ))
+          (order.stallName &&
+            (s.thaiName === order.stallName ||
+              s.name === order.stallName ||
+              order.stallName.includes(s.thaiName) ||
+              (s.thaiName && s.thaiName.includes(order.stallName))))
       );
-      if (matched?.imageUrl) {
-        return matched.imageUrl;
+
+      if (matchedStall && firstFood) {
+        const matchedMenu = (matchedStall.menus || []).find(
+          (m) =>
+            m.thaiName === firstFood ||
+            m.name === firstFood ||
+            (m.name && firstFood.includes(m.name))
+        );
+        if (matchedMenu?.imageUrl || matchedMenu?.image) {
+          return matchedMenu.imageUrl || matchedMenu.image;
+        }
+      }
+
+      if (firstFood) {
+        return getFoodImageFallback(firstFood);
+      }
+      if (matchedStall?.imageUrl) {
+        return matchedStall.imageUrl;
       }
     }
 
-    // Fallback by stall name
-    if (order.stallName) {
-      return getStallImageFallback(order.stallName);
-    }
-
-    // Fallback by first food item
-    const firstFood = order.items?.[0]?.name;
     if (firstFood) {
       return getFoodImageFallback(firstFood);
     }
 
-    return 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=600&q=80';
+    if (order.stallImage || order.stallImageUrl) {
+      return order.stallImage || order.stallImageUrl;
+    }
+
+    if (order.stallName) {
+      return getStallImageFallback(order.stallName);
+    }
+
+    return 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=600&q=80';
   };
 
   // Clean stall name for display (strip unnecessary prefixes)
@@ -174,15 +243,15 @@ export default function OrderTrackingView({
     }
   };
 
-  // Handle rating tap
+  // Handle rating tap (persisted per user + cross-platform feedback)
   const handleRateOrder = (order, starIndex) => {
-    setRatings((prev) => ({
-      ...prev,
-      [order.id]: starIndex,
-    }));
-    Alert.alert(
-      'ขอบคุณสำหรับการประเมิน',
-      `คุณได้ให้คะแนนร้าน ${getCleanStallName(order.stallName)} จำนวน ${starIndex} ดาว`
+    setRatings((prev) => {
+      const updated = { ...prev, [order.id]: starIndex };
+      AsyncStorage.setItem(ratingsStorageKey, JSON.stringify(updated)).catch(() => {});
+      return updated;
+    });
+    showQuickToast(
+      `ขอบคุณ! ให้คะแนนร้าน ${getCleanStallName(order.stallName)} ${starIndex} ดาวแล้ว`
     );
   };
 
@@ -234,38 +303,21 @@ export default function OrderTrackingView({
 
   return (
     <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
-      {/* 1. Header with Title & Filter Switch */}
+      {/* 1. Header with Consistent Title & Interactive Points Pill */}
       <View style={styles.topHeader}>
         <View>
-          <Text style={styles.headerTitle}>รายการ</Text>
-          <Text style={styles.headerSubtitle}>ติดตามคิวและประวัติคำสั่งซื้อ</Text>
+          <Text style={styles.headerTitle}>คำสั่งซื้อ</Text>
+          <Text style={styles.headerSubtitle}>ติดตามคิวและประวัติการสั่งอาหาร</Text>
         </View>
 
         <TouchableOpacity
-          style={[
-            styles.historyBtn,
-            activeFilter === 'completed' && styles.historyBtnActive,
-          ]}
-          onPress={() => {
-            setActiveFilter((prev) => (prev === 'completed' ? 'all' : 'completed'));
-          }}
+          style={styles.pointsHeaderPill}
+          onPress={() => setShowRewardsModal(true)}
           activeOpacity={0.8}
         >
-          <Icon
-            name="clock"
-            size={14}
-            color={activeFilter === 'completed' ? '#FFFFFF' : COLORS.textPrimary}
-            strokeWidth={2.2}
-            style={{ marginRight: 5 }}
-          />
-          <Text
-            style={[
-              styles.historyBtnText,
-              activeFilter === 'completed' && styles.historyBtnTextActive,
-            ]}
-          >
-            ประวัติ
-          </Text>
+          <Icon name="gift" size={14} color={COLORS.primary} strokeWidth={2.2} />
+          <Text style={styles.pointsHeaderText}>{rewardsPoints} แต้ม</Text>
+          <Icon name="chevron-right" size={12} color={COLORS.primary} strokeWidth={2.4} />
         </TouchableOpacity>
       </View>
 
@@ -297,7 +349,7 @@ export default function OrderTrackingView({
               activeFilter === 'active' && styles.filterChipTextActive,
             ]}
           >
-            กำลังดำเนินการ ({activeOrders.length})
+            กำลังทำ ({activeOrders.length})
           </Text>
         </TouchableOpacity>
 
@@ -318,35 +370,38 @@ export default function OrderTrackingView({
       </View>
 
       <View style={styles.content}>
-        {/* 2. SUT Rewards Points Card */}
-        <View style={styles.rewardsCard}>
-          <View style={styles.rewardsTopRow}>
-            <View style={styles.giftIconCircle}>
-              <Icon name="gift" size={22} color={COLORS.primary} strokeWidth={2} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <View style={styles.rewardsHeaderBadgeRow}>
-                <Text style={styles.rewardsTitle}>
-                  ขณะนี้คุณมี {rewardsPoints} SUT Points
-                </Text>
-              </View>
-              <Text style={styles.rewardsSub}>
-                ใช้คะแนนสะสมแลกสิทธิพิเศษและส่วนลดโรงอาหารได้มากมาย
-              </Text>
-            </View>
+        {/* Inline Toast Banner (Cross-platform confirmation) */}
+        {inlineToast ? (
+          <View style={styles.toastNotice}>
+            <Icon name="check" size={14} color="#059669" strokeWidth={2.6} />
+            <Text style={styles.toastNoticeText}>{inlineToast}</Text>
           </View>
+        ) : null}
 
-          <TouchableOpacity
-            style={styles.findPointsLink}
-            onPress={() => setShowRewardsModal(true)}
-            activeOpacity={0.75}
-          >
-            <Text style={styles.findPointsText}>ดูสิทธิพิเศษและส่วนลด</Text>
-            <Icon name="arrow-right" size={13} color="#0284C7" strokeWidth={2.2} style={{ marginLeft: 4 }} />
-          </TouchableOpacity>
-        </View>
+        {/* 2. Slim SUT Rewards Banner (Compact so orders appear right away) */}
+        <TouchableOpacity
+          style={styles.rewardsBanner}
+          onPress={() => setShowRewardsModal(true)}
+          activeOpacity={0.85}
+        >
+          <View style={styles.giftIconCircle}>
+            <Icon name="gift" size={18} color={COLORS.primary} strokeWidth={2.2} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.rewardsTitle}>
+              คุณมี {rewardsPoints.toLocaleString()} SUT Points
+            </Text>
+            <Text style={styles.rewardsSub} numberOfLines={1}>
+              สะสมแต้มแลกส่วนลดค่าอาหารและท็อปปิ้งฟรี
+            </Text>
+          </View>
+          <View style={styles.redeemPillCta}>
+            <Text style={styles.redeemPillCtaText}>แลกสิทธิ์</Text>
+            <Icon name="chevron-right" size={12} color="#FFFFFF" strokeWidth={2.6} />
+          </View>
+        </TouchableOpacity>
 
-        {/* 3. Live Active Orders (ถ้ามีออเดอร์ที่กำลังปรุง/รอรับ) */}
+        {/* 3. Live Active Orders */}
         {(activeFilter === 'all' || activeFilter === 'active') && activeOrders.length > 0 && (
           <View style={styles.activeSection}>
             <Text style={styles.sectionTitle}>กำลังดำเนินการ ({activeOrders.length})</Text>
@@ -355,23 +410,27 @@ export default function OrderTrackingView({
               const isFinished = order.status === 'READY' || order.status === 'READY_FOR_PICKUP';
               const stallImg = getOrderImage(order);
               const cleanTitle = getCleanStallName(order.stallName);
+              const thaiCanteen = getThaiCanteenName(order);
+              const itemsSummary = getItemsSummary(order.items);
 
               return (
                 <View key={order.id} style={styles.activeOrderCard}>
-                  {/* Order Top Bar with Stall Image & Queue */}
+                  {/* Order Top Bar with Food Thumbnail & Queue */}
                   <View style={styles.orderTopBar}>
                     <View style={styles.activeHeaderLeft}>
                       <OrderStallThumbnail
                         uri={stallImg}
-                        fallbackUri={getStallImageFallback(cleanTitle)}
+                        fallbackUri={getFoodImageFallback(itemsSummary)}
                         isGrabAndGo={order.type === 'GRAB_AND_GO'}
-                        size={52}
+                        size={56}
                       />
-                      <View style={{ marginLeft: 10, flex: 1 }}>
+                      <View style={{ marginLeft: 12, flex: 1 }}>
                         <Text style={styles.activeQueueNum}>คิว #{order.orderNumber}</Text>
-                        <Text style={styles.activeShopName} numberOfLines={1}>{cleanTitle}</Text>
+                        <Text style={styles.activeShopName} numberOfLines={1}>
+                          {cleanTitle}
+                        </Text>
                         <Text style={styles.activeCanteenName} numberOfLines={1}>
-                          {order.canteenName || 'โรงอาหาร มทส.'}
+                          {thaiCanteen}
                         </Text>
                       </View>
                     </View>
@@ -383,27 +442,45 @@ export default function OrderTrackingView({
                     </View>
                   </View>
 
-                  {/* Progress Steps */}
+                  {/* Progress Stepper with Track Lines */}
                   <View style={styles.stepsRow}>
                     {[
                       { num: 1, label: 'จองคิว' },
-                      { num: 2, label: 'เข้า KDS' },
+                      { num: 2, label: 'เข้าครัว' },
                       { num: 3, label: 'กำลังปรุง' },
                       { num: 4, label: 'พร้อมรับ' },
-                    ].map((step) => {
+                    ].map((step, idx, arr) => {
                       const isStepDone = statusInfo.stepIndex >= step.num;
+                      const isNextDone = statusInfo.stepIndex >= step.num + 1;
                       return (
-                        <View key={step.num} style={styles.stepItem}>
-                          <View
-                            style={[
-                              styles.stepDot,
-                              isStepDone ? styles.stepDotDone : styles.stepDotInactive,
-                            ]}
-                          >
-                            {isStepDone && <Icon name="check" size={11} color="#FFFFFF" strokeWidth={3} />}
+                        <React.Fragment key={step.num}>
+                          <View style={styles.stepItem}>
+                            <View
+                              style={[
+                                styles.stepDot,
+                                isStepDone ? styles.stepDotDone : styles.stepDotInactive,
+                              ]}
+                            >
+                              {isStepDone && <Icon name="check" size={11} color="#FFFFFF" strokeWidth={3} />}
+                            </View>
+                            <Text
+                              style={[
+                                styles.stepLabelText,
+                                isStepDone && styles.stepLabelTextDone,
+                              ]}
+                            >
+                              {step.label}
+                            </Text>
                           </View>
-                          <Text style={styles.stepLabelText}>{step.label}</Text>
-                        </View>
+                          {idx < arr.length - 1 && (
+                            <View
+                              style={[
+                                styles.stepTrackLine,
+                                isNextDone && styles.stepTrackLineDone,
+                              ]}
+                            />
+                          )}
+                        </React.Fragment>
                       );
                     })}
                   </View>
@@ -414,7 +491,7 @@ export default function OrderTrackingView({
                       <View key={idx} style={{ marginTop: 4 }}>
                         <View style={styles.activeItemRow}>
                           <Text style={styles.activeItemName}>
-                            • {it.name || 'รายการอาหาร'} x{it.qty || 1}
+                            {it.name || 'รายการอาหาร'} x{it.qty || 1}
                           </Text>
                           <Text style={styles.activePriceText}>฿{it.price || order.totalAmount}</Text>
                         </View>
@@ -444,7 +521,7 @@ export default function OrderTrackingView({
                     >
                       <Icon name="zap" size={15} color="#FFFFFF" variant="filled" style={{ marginRight: 6 }} />
                       <Text style={styles.fastTrackBtnText}>
-                        เร่งส่งเข้าครัวทันที (ไม่ต้องรอเวลา)
+                        เร่งส่งเข้าครัวทันที
                       </Text>
                     </TouchableOpacity>
                   )}
@@ -466,8 +543,28 @@ export default function OrderTrackingView({
           </View>
         )}
 
-        {/* 4. Section Title: "ล่าสุด" (Recent) */}
-        {(activeFilter === 'all' || activeFilter === 'completed') && (
+        {/* Empty state when user taps Active filter and there are 0 active orders */}
+        {orders.length > 0 && activeFilter === 'active' && activeOrders.length === 0 && (
+          <View style={styles.emptyContainer}>
+            <View style={styles.emptyIconCircle}>
+              <Icon name="clock" size={32} color={COLORS.primary} strokeWidth={2} />
+            </View>
+            <Text style={styles.emptyTitle}>ไม่มีคำสั่งซื้อที่กำลังดำเนินการ</Text>
+            <Text style={styles.emptySubtitle}>
+              ออเดอร์ที่อยู่ระหว่างรอคิวหรือกำลังปรุงจะปรากฏที่นี่แบบเรียลไทม์
+            </Text>
+            <TouchableOpacity
+              style={styles.startOrderBtn}
+              onPress={onNavigateHome}
+              activeOpacity={0.85}
+            >
+              <Text style={styles.startOrderBtnText}>สั่งอาหารเลย</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
+        {/* 4. Section Title: Recent / History */}
+        {(activeFilter === 'all' || activeFilter === 'completed') && orders.length > 0 && (
           <View style={styles.sectionHeaderRow}>
             <Text style={styles.sectionTitle}>
               {activeFilter === 'completed' ? 'ประวัติคำสั่งซื้อ' : 'ล่าสุด'}
@@ -480,15 +577,15 @@ export default function OrderTrackingView({
           </View>
         )}
 
-        {/* 5. Empty State */}
+        {/* 5. Empty State (No orders at all) */}
         {orders.length === 0 ? (
           <View style={styles.emptyContainer}>
             <View style={styles.emptyIconCircle}>
-              <Icon name="orders" size={38} color={COLORS.primary} strokeWidth={2} />
+              <Icon name="orders" size={36} color={COLORS.primary} strokeWidth={2} />
             </View>
             <Text style={styles.emptyTitle}>ยังไม่มีรายการคำสั่งซื้อ</Text>
             <Text style={styles.emptySubtitle}>
-              เมื่อคุณสั่งอาหารล่วงหน้า หรือเติมเงินเข้ากระเป๋า SUT Canteen Wallet รายการคำสั่งซื้อจะปรากฏที่นี่
+              เมื่อคุณสั่งอาหารล่วงหน้า หรือซื้อเมนูพร้อมหยิบ รายการจะแสดงที่นี่
             </Text>
             <TouchableOpacity
               style={styles.startOrderBtn}
@@ -499,37 +596,50 @@ export default function OrderTrackingView({
             </TouchableOpacity>
           </View>
         ) : (
-          /* 6. Food-First Orders List */
+          /* 6. Food-First Completed Orders List */
           <View style={styles.recentCardsContainer}>
             {(activeFilter === 'all' || activeFilter === 'completed') &&
+              completedOrders.length === 0 && (
+                <View style={styles.emptyContainer}>
+                  <View style={styles.emptyIconCircle}>
+                    <Icon name="orders" size={32} color={COLORS.primary} strokeWidth={2} />
+                  </View>
+                  <Text style={styles.emptyTitle}>ยังไม่มีคำสั่งซื้อที่เสร็จสิ้น</Text>
+                  <Text style={styles.emptySubtitle}>
+                    คำสั่งซื้อที่รับอาหารเรียบร้อยแล้วจะถูกบันทึกเป็นประวัติไว้ที่นี่
+                  </Text>
+                </View>
+              )}
+
+            {(activeFilter === 'all' || activeFilter === 'completed') &&
               completedOrders.map((order) => {
-                const stallImg = getOrderImage(order);
+                const foodImg = getOrderImage(order);
                 const cleanTitle = getCleanStallName(order.stallName);
+                const thaiCanteen = getThaiCanteenName(order);
                 const itemsSummary = getItemsSummary(order.items);
                 const userRating = ratings[order.id] || 0;
 
                 return (
                   <View key={order.id} style={styles.orderCard}>
-                    {/* Top Row: Stall Photo + Shop Details + Price */}
+                    {/* Top Row: Food-First Photo + Dish & Stall Info + Price */}
                     <View style={styles.orderCardTopRow}>
-                      {/* Left: Stall / Food Photo Thumbnail */}
                       <OrderStallThumbnail
-                        uri={stallImg}
-                        fallbackUri={getStallImageFallback(cleanTitle)}
+                        uri={foodImg}
+                        fallbackUri={getFoodImageFallback(itemsSummary)}
                         isGrabAndGo={order.type === 'GRAB_AND_GO'}
-                        size={64}
+                        size={68}
                       />
 
-                      {/* Center: Stall info & Location */}
                       <View style={styles.orderCardCenterCol}>
-                        <Text style={styles.stallTitleText} numberOfLines={1}>
-                          {cleanTitle}
+                        <Text style={styles.dishTitleText} numberOfLines={1}>
+                          {itemsSummary}
                         </Text>
 
                         <View style={styles.locationRow}>
-                          <Icon name="location" size={11} color={COLORS.textMuted} style={{ marginRight: 3 }} />
+                          <Icon name="store" size={11} color={COLORS.primary} strokeWidth={2} style={{ marginRight: 4 }} />
                           <Text style={styles.canteenSubText} numberOfLines={1}>
-                            {order.canteenName || 'โรงอาหาร มทส.'}
+                            {cleanTitle}
+                            {thaiCanteen ? ` • ${thaiCanteen}` : ''}
                           </Text>
                         </View>
 
@@ -538,11 +648,10 @@ export default function OrderTrackingView({
                         </Text>
                       </View>
 
-                      {/* Right: Price & Status Tag */}
                       <View style={styles.orderCardRightCol}>
                         <Text style={styles.orderPriceText}>฿{order.totalAmount}</Text>
                         <View style={styles.completedTag}>
-                          <Icon name="check" size={10} color={COLORS.green} strokeWidth={2.5} style={{ marginRight: 3 }} />
+                          <Icon name="check" size={10} color={COLORS.green} strokeWidth={2.6} style={{ marginRight: 3 }} />
                           <Text style={styles.completedTagText}>สำเร็จ</Text>
                         </View>
                       </View>
@@ -551,31 +660,28 @@ export default function OrderTrackingView({
                     {/* Divider */}
                     <View style={styles.orderCardDivider} />
 
-                    {/* Items Summary Row */}
-                    <View style={styles.itemsSummaryRow}>
-                      <Text style={styles.itemsSummaryLabel}>เมนู:</Text>
-                      <Text style={styles.itemsSummaryText} numberOfLines={1}>
-                        {itemsSummary}
-                      </Text>
-                    </View>
-
                     {/* Bottom Row: Rating + Reorder Button */}
                     <View style={styles.orderCardBottomRow}>
-                      {/* Left: Interactive Rating Stars */}
                       <View style={styles.ratingSection}>
                         {userRating > 0 ? (
                           <View style={styles.ratedBox}>
                             <View style={styles.starsRow}>
                               {[1, 2, 3, 4, 5].map((s) => (
-                                <Icon
+                                <TouchableOpacity
                                   key={s}
-                                  name="star"
-                                  size={13}
-                                  color={s <= userRating ? '#F59E0B' : '#E2E8F0'}
-                                  variant={s <= userRating ? 'filled' : 'outline'}
-                                  strokeWidth={1.5}
-                                  style={{ marginRight: 2 }}
-                                />
+                                  onPress={() => handleRateOrder(order, s)}
+                                  hitSlop={{ top: 8, bottom: 8, left: 3, right: 3 }}
+                                  activeOpacity={0.7}
+                                >
+                                  <Icon
+                                    name="star"
+                                    size={15}
+                                    color={s <= userRating ? '#F59E0B' : '#E2E8F0'}
+                                    variant={s <= userRating ? 'filled' : 'outline'}
+                                    strokeWidth={1.6}
+                                    style={{ marginRight: 3 }}
+                                  />
+                                </TouchableOpacity>
                               ))}
                             </View>
                             <Text style={styles.ratedScoreText}>({userRating}.0)</Text>
@@ -588,15 +694,15 @@ export default function OrderTrackingView({
                                 <TouchableOpacity
                                   key={star}
                                   onPress={() => handleRateOrder(order, star)}
-                                  hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
+                                  hitSlop={{ top: 8, bottom: 8, left: 3, right: 3 }}
                                   activeOpacity={0.7}
                                 >
                                   <Icon
                                     name="star"
-                                    size={14}
+                                    size={15}
                                     color="#CBD5E1"
-                                    strokeWidth={1.5}
-                                    style={{ marginRight: 3 }}
+                                    strokeWidth={1.6}
+                                    style={{ marginRight: 4 }}
                                   />
                                 </TouchableOpacity>
                               ))}
@@ -605,7 +711,6 @@ export default function OrderTrackingView({
                         )}
                       </View>
 
-                      {/* Right: Reorder Pill Button */}
                       <TouchableOpacity
                         style={styles.reorderPillBtn}
                         onPress={() => handleReorder(order)}
@@ -616,7 +721,7 @@ export default function OrderTrackingView({
                           size={12}
                           color={COLORS.primary}
                           strokeWidth={2.2}
-                          style={{ marginRight: 4 }}
+                          style={{ marginRight: 5 }}
                         />
                         <Text style={styles.reorderPillText}>สั่งซื้ออีกครั้ง</Text>
                       </TouchableOpacity>
@@ -625,18 +730,18 @@ export default function OrderTrackingView({
                 );
               })}
 
-            {/* Wallet top-up transaction card if balance exists */}
+            {/* Wallet balance summary card */}
             {(activeFilter === 'all' || activeFilter === 'completed') && walletBalance > 0 && (
               <View style={styles.walletCard}>
                 <View style={styles.walletIconCircle}>
-                  <Icon name="wallet" size={20} color={COLORS.primary} strokeWidth={2} />
+                  <Icon name="wallet" size={18} color={COLORS.primary} strokeWidth={2} />
                 </View>
                 <View style={styles.orderCardCenterCol}>
-                  <Text style={styles.stallTitleText}>เติมเงิน SUT Canteen Wallet</Text>
-                  <Text style={styles.orderDateText}>ยอดเงินพร้อมใช้งานในโรงอาหาร มทส.</Text>
+                  <Text style={styles.dishTitleText}>ยอดเงินใน SUT Wallet</Text>
+                  <Text style={styles.orderDateText}>พร้อมใช้ชำระค่าอาหารทุกโรงอาหาร มทส.</Text>
                 </View>
                 <View style={styles.orderCardRightCol}>
-                  <Text style={styles.walletPriceOrange}>฿{walletBalance}.00</Text>
+                  <Text style={styles.walletPriceOrange}>฿{walletBalance.toLocaleString()}</Text>
                 </View>
               </View>
             )}
@@ -644,7 +749,7 @@ export default function OrderTrackingView({
         )}
       </View>
 
-      <View style={{ height: 60 }} />
+      <View style={{ height: 100 }} />
 
       {/* SUT Points Modal */}
       <Modal
@@ -696,10 +801,11 @@ export default function OrderTrackingView({
                       ]}
                       onPress={() => {
                         if (canRedeem) {
-                          Alert.alert('แลกสิทธิพิเศษสำเร็จ', `ใช้ ${r.pts} แต้ม แลก "${r.title}" เรียบร้อยแล้ว`);
                           setShowRewardsModal(false);
+                          showQuickToast(`แลก "${r.title}" ด้วย ${r.pts} แต้มเรียบร้อยแล้ว`);
                         } else {
-                          Alert.alert('คะแนนสะสมไม่เพียงพอ', `คุณต้องมีอย่างน้อย ${r.pts} แต้ม เพื่อแลกรายการนี้`);
+                          setShowRewardsModal(false);
+                          showQuickToast(`คะแนนสะสมยังไม่เพียงพอ (ต้องใช้ ${r.pts} แต้ม)`);
                         }
                       }}
                       activeOpacity={0.8}
@@ -756,138 +862,143 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 20,
-    paddingTop: 18,
-    paddingBottom: 14,
-    backgroundColor: COLORS.surface,
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    paddingBottom: 12,
+    backgroundColor: '#FFFFFF',
   },
   headerTitle: {
     ...TYPOGRAPHY.black,
     fontSize: 22,
-    color: COLORS.textPrimary,
+    color: '#0F172A',
+    letterSpacing: -0.3,
   },
   headerSubtitle: {
     ...TYPOGRAPHY.regular,
     fontSize: 12,
-    color: COLORS.textSecondary,
+    color: '#64748B',
     marginTop: 2,
   },
-  historyBtn: {
+  pointsHeaderPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#F1F5F9',
+    gap: 5,
+    backgroundColor: '#FFF7ED',
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderColor: '#FED7AA',
   },
-  historyBtnActive: {
-    backgroundColor: COLORS.primary,
-    borderColor: COLORS.primary,
-  },
-  historyBtnText: {
+  pointsHeaderText: {
     ...TYPOGRAPHY.bold,
-    fontSize: 13,
-    color: COLORS.textPrimary,
-  },
-  historyBtnTextActive: {
-    color: '#FFFFFF',
+    fontSize: 12.5,
+    color: '#C2410C',
   },
   filterBar: {
     flexDirection: 'row',
-    paddingHorizontal: 18,
-    paddingVertical: 10,
-    backgroundColor: COLORS.surface,
+    paddingHorizontal: 16,
+    paddingTop: 4,
+    paddingBottom: 12,
+    backgroundColor: '#FFFFFF',
     borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
+    borderBottomColor: '#F1F5F9',
     gap: 8,
   },
   filterChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 13,
+    paddingVertical: 7,
     borderRadius: 20,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: '#F1F5F9',
     borderWidth: 1,
     borderColor: '#E2E8F0',
   },
   filterChipActive: {
-    backgroundColor: COLORS.primaryLight,
-    borderColor: 'rgba(255, 94, 58, 0.35)',
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
+    shadowColor: COLORS.primary,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+    elevation: 2,
   },
   filterChipText: {
     ...TYPOGRAPHY.medium,
-    fontSize: 12,
+    fontSize: 12.5,
     color: COLORS.textSecondary,
   },
   filterChipTextActive: {
     ...TYPOGRAPHY.bold,
-    color: COLORS.primary,
+    color: '#FFFFFF',
   },
   content: {
     padding: 16,
   },
-  // Rewards Points Card
-  rewardsCard: {
-    backgroundColor: '#FFF8F1',
-    borderRadius: 16,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: '#FED7AA',
-    marginBottom: 20,
-    shadowColor: COLORS.primary,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
-    shadowRadius: 6,
-    elevation: 2,
-  },
-  rewardsTopRow: {
+  toastNotice: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    marginBottom: 10,
+    gap: 8,
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    borderRadius: 12,
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+    marginBottom: 12,
+  },
+  toastNoticeText: {
+    ...TYPOGRAPHY.bold,
+    fontSize: 12,
+    color: '#065F46',
+    flex: 1,
+  },
+  // Compact Slim Rewards Banner
+  rewardsBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    backgroundColor: '#FFF7ED',
+    borderRadius: 16,
+    paddingVertical: 11,
+    paddingHorizontal: 13,
+    borderWidth: 1,
+    borderColor: '#FED7AA',
+    marginBottom: 18,
   },
   giftIconCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 36,
+    height: 36,
+    borderRadius: 12,
     backgroundColor: '#FFFFFF',
     justifyContent: 'center',
     alignItems: 'center',
-    borderWidth: 1.5,
+    borderWidth: 1,
     borderColor: '#FDBA74',
-    shadowColor: COLORS.primary,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.08,
-    shadowRadius: 4,
-    elevation: 1,
-  },
-  rewardsHeaderBadgeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 2,
   },
   rewardsTitle: {
-    ...TYPOGRAPHY.extraBold,
-    fontSize: 14,
-    color: COLORS.textPrimary,
+    ...TYPOGRAPHY.bold,
+    fontSize: 13.5,
+    color: '#0F172A',
   },
   rewardsSub: {
     ...TYPOGRAPHY.regular,
     fontSize: 11,
-    color: COLORS.textSecondary,
-    lineHeight: 16,
+    color: '#64748B',
+    marginTop: 1,
   },
-  findPointsLink: {
+  redeemPillCta: {
     flexDirection: 'row',
     alignItems: 'center',
-    alignSelf: 'flex-start',
-    paddingVertical: 4,
+    gap: 2,
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 10,
   },
-  findPointsText: {
+  redeemPillCtaText: {
     ...TYPOGRAPHY.bold,
-    fontSize: 12,
-    color: '#0284C7',
+    fontSize: 11.5,
+    color: '#FFFFFF',
   },
   sectionHeaderRow: {
     flexDirection: 'row',
@@ -1003,20 +1114,22 @@ const styles = StyleSheet.create({
   },
   stepsRow: {
     flexDirection: 'row',
+    alignItems: 'flex-start',
     justifyContent: 'space-between',
-    paddingVertical: 10,
+    paddingVertical: 12,
     borderBottomWidth: 1,
     borderBottomColor: '#F1F5F9',
     marginBottom: 12,
   },
   stepItem: {
     alignItems: 'center',
-    gap: 4,
+    gap: 5,
+    minWidth: 46,
   },
   stepDot: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -1026,10 +1139,24 @@ const styles = StyleSheet.create({
   stepDotInactive: {
     backgroundColor: '#E2E8F0',
   },
+  stepTrackLine: {
+    flex: 1,
+    height: 2,
+    backgroundColor: '#E2E8F0',
+    marginTop: 11,
+    marginHorizontal: 2,
+  },
+  stepTrackLineDone: {
+    backgroundColor: COLORS.green,
+  },
   stepLabelText: {
     ...TYPOGRAPHY.medium,
-    fontSize: 10,
-    color: COLORS.textSecondary,
+    fontSize: 10.5,
+    color: COLORS.textMuted,
+  },
+  stepLabelTextDone: {
+    ...TYPOGRAPHY.bold,
+    color: COLORS.textPrimary,
   },
   shopInfoBox: {
     marginBottom: 14,
@@ -1118,20 +1245,20 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   orderCard: {
-    backgroundColor: COLORS.surface,
-    borderRadius: 16,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
     padding: 14,
     borderWidth: 1,
-    borderColor: COLORS.border,
-    shadowColor: '#000',
+    borderColor: '#E2E8F0',
+    shadowColor: '#0F172A',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.03,
-    shadowRadius: 6,
+    shadowRadius: 8,
     elevation: 1,
   },
   orderCardTopRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
   },
   thumbnailWrapper: {
     borderRadius: 14,
@@ -1139,32 +1266,35 @@ const styles = StyleSheet.create({
     backgroundColor: '#F1F5F9',
     position: 'relative',
     borderWidth: 1,
-    borderColor: 'rgba(0, 0, 0, 0.06)',
+    borderColor: 'rgba(0, 0, 0, 0.05)',
   },
   thumbnailImage: {
     borderRadius: 14,
   },
   grabBadgeOverlay: {
     position: 'absolute',
-    bottom: 3,
-    right: 3,
-    width: 16,
-    height: 16,
-    borderRadius: 8,
+    bottom: 4,
+    right: 4,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
     backgroundColor: '#10B981',
     justifyContent: 'center',
     alignItems: 'center',
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
   },
   orderCardCenterCol: {
     flex: 1,
     marginLeft: 12,
     justifyContent: 'center',
+    minWidth: 0,
   },
-  stallTitleText: {
+  dishTitleText: {
     ...TYPOGRAPHY.bold,
-    fontSize: 15,
-    color: COLORS.textPrimary,
-    marginBottom: 2,
+    fontSize: 15.5,
+    color: '#0F172A',
+    marginBottom: 3,
   },
   locationRow: {
     flexDirection: 'row',
@@ -1172,59 +1302,44 @@ const styles = StyleSheet.create({
     marginBottom: 3,
   },
   canteenSubText: {
-    ...TYPOGRAPHY.regular,
-    fontSize: 11,
-    color: COLORS.textSecondary,
+    ...TYPOGRAPHY.medium,
+    fontSize: 12,
+    color: '#64748B',
+    flex: 1,
   },
   orderDateText: {
     ...TYPOGRAPHY.regular,
     fontSize: 11,
-    color: COLORS.textMuted,
+    color: '#94A3B8',
   },
   orderCardRightCol: {
     alignItems: 'flex-end',
-    marginLeft: 8,
+    marginLeft: 10,
+    justifyContent: 'space-between',
   },
   orderPriceText: {
     ...TYPOGRAPHY.black,
     fontSize: 16,
-    color: COLORS.textPrimary,
-    marginBottom: 4,
+    color: '#0F172A',
+    marginBottom: 5,
   },
   completedTag: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#ECFDF5',
-    paddingHorizontal: 7,
-    paddingVertical: 2,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
     borderRadius: 8,
   },
   completedTagText: {
     ...TYPOGRAPHY.bold,
-    fontSize: 10,
+    fontSize: 10.5,
     color: COLORS.green,
   },
   orderCardDivider: {
     height: 1,
     backgroundColor: '#F1F5F9',
-    marginVertical: 10,
-  },
-  itemsSummaryRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 10,
-  },
-  itemsSummaryLabel: {
-    ...TYPOGRAPHY.bold,
-    fontSize: 11,
-    color: COLORS.textMuted,
-    marginRight: 4,
-  },
-  itemsSummaryText: {
-    ...TYPOGRAPHY.regular,
-    fontSize: 12,
-    color: COLORS.textPrimary,
-    flex: 1,
+    marginVertical: 11,
   },
   orderCardBottomRow: {
     flexDirection: 'row',

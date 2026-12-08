@@ -7,7 +7,6 @@ import {
   TouchableOpacity,
   ScrollView,
   Image,
-  Alert,
   KeyboardAvoidingView,
   Keyboard,
   Platform,
@@ -15,7 +14,7 @@ import {
 import { COLORS } from '../../constants/colors';
 import { TYPOGRAPHY } from '../../constants/typography';
 import Icon from '../../components/common/Icon';
-import authService, { DEFAULT_ACCOUNTS } from '../../services/authService';
+import authService from '../../services/authService';
 
 export default function SignInScreen({
   onSignInSuccess,
@@ -87,6 +86,7 @@ export default function SignInScreen({
   const [identifierError, setIdentifierError] = useState('');
   const [passwordError, setPasswordError] = useState('');
   const [authError, setAuthError] = useState('');
+  const [forgotInfo, setForgotInfo] = useState('');
 
   useEffect(() => {
     if (initialEmail) {
@@ -100,6 +100,17 @@ export default function SignInScreen({
     setAuthError('');
     setIdentifierError('');
     setPasswordError('');
+    setForgotInfo('');
+  };
+
+  const handleForgotPassword = () => {
+    setForgotInfo((prev) =>
+      prev
+        ? ''
+        : selectedRole === 'merchant'
+        ? 'หากลืมรหัสผ่านร้านค้า กรุณาติดต่อผู้ดูแลระบบศูนย์อาหาร มทส. เพื่อรีเซ็ตรหัสผ่าน'
+        : 'หากลืมรหัสผ่าน กรุณาติดต่อผู้ดูแลระบบ หรือสมัครบัญชีใหม่ด้วยอีเมลอื่น'
+    );
   };
 
   const handleSignIn = async () => {
@@ -159,7 +170,11 @@ export default function SignInScreen({
         {/* SUT Canteen Express Logo */}
       <View style={styles.logoContainer}>
         <View style={styles.bowlIconWrapper}>
-          <Icon name="burger" size={24} color={COLORS.primary} strokeWidth={2} />
+          <Image
+            source={require('../../../assets/logo.png')}
+            style={styles.brandLogoImage}
+            resizeMode="cover"
+          />
         </View>
         <View style={styles.logoTextCol}>
           <Text style={styles.logoTitle}>SUT</Text>
@@ -170,9 +185,10 @@ export default function SignInScreen({
 
       {/* Heading */}
       <Text style={styles.headingTitle}>เข้าสู่ระบบ</Text>
-      <Text style={styles.headingHighlight}>SUT Canteen Express</Text>
       <Text style={styles.headingSub}>
-        เลือกประเภทบัญชีเพื่อเข้าใช้งานระบบ
+        {selectedRole === 'merchant'
+          ? 'สำหรับร้านค้าและผู้ประกอบการ มทส.'
+          : 'สำหรับนักศึกษา บุคลากร และบุคคลทั่วไป'}
       </Text>
 
       {/* Role Selector Tabs (Customer vs Merchant) */}
@@ -242,8 +258,8 @@ export default function SignInScreen({
           <View style={styles.inputLabelRow}>
             <Text style={styles.inputLabel}>
               {selectedRole === 'merchant'
-                ? 'อีเมลร้านค้า หรือ รหัสร้านค้า (Shop Code)'
-                : 'อีเมล มทส. หรือ รหัสนักศึกษา / เบอร์โทร'}
+                ? 'อีเมลร้านค้า หรือ รหัสร้านค้า'
+                : 'อีเมล มทส., รหัสนักศึกษา หรือ เบอร์โทร'}
             </Text>
           </View>
           <View style={[styles.inputWrapper, identifierError ? styles.inputWrapperError : null]}>
@@ -280,13 +296,13 @@ export default function SignInScreen({
         {/* Password */}
         <View style={styles.inputGroup} onLayout={handleFieldLayout('password')}>
           <View style={styles.inputLabelRow}>
-            <Text style={styles.inputLabel}>รหัสผ่าน (Password)</Text>
+            <Text style={styles.inputLabel}>รหัสผ่าน</Text>
           </View>
           <View style={[styles.inputWrapper, passwordError ? styles.inputWrapperError : null]}>
             <TextInput
               ref={passwordInputRef}
               style={styles.textInput}
-              placeholder="รหัสผ่าน"
+              placeholder="กรอกรหัสผ่าน"
               placeholderTextColor={COLORS.textMuted}
               secureTextEntry={!showPassword}
               value={password}
@@ -319,85 +335,39 @@ export default function SignInScreen({
             <View style={[styles.checkbox, rememberMe && styles.checkboxActive]}>
               {rememberMe && <Icon name="check" size={11} color="#FFFFFF" strokeWidth={3} />}
             </View>
-            <Text style={styles.rememberMeText}>จดจำฉันไว้ (Remember Me)</Text>
+            <Text style={styles.rememberMeText}>จดจำฉันไว้</Text>
           </TouchableOpacity>
 
           {/* Forgot Password Link */}
-          <TouchableOpacity style={styles.forgotBtn} activeOpacity={0.7}>
+          <TouchableOpacity style={styles.forgotBtn} onPress={handleForgotPassword} activeOpacity={0.7}>
             <Text style={styles.forgotText}>ลืมรหัสผ่าน?</Text>
           </TouchableOpacity>
         </View>
 
+        {forgotInfo ? (
+          <View style={styles.infoBanner}>
+            <Icon name="help" size={16} color={COLORS.primary} strokeWidth={2} style={{ marginRight: 8 }} />
+            <Text style={styles.infoBannerText}>{forgotInfo}</Text>
+          </View>
+        ) : null}
+
         {/* Sign In Button */}
         <TouchableOpacity style={styles.signInBtn} onPress={handleSignIn} activeOpacity={0.85}>
           <Text style={styles.signInBtnText}>
-            {selectedRole === 'merchant' ? 'เข้าสู่ระบบร้านค้า →' : 'เข้าสู่ระบบลูกค้า →'}
+            {selectedRole === 'merchant' ? 'เข้าสู่ระบบร้านค้า' : 'เข้าสู่ระบบลูกค้า'}
           </Text>
+          <Icon name="arrow-right" size={18} color={COLORS.textWhite} strokeWidth={2.4} />
         </TouchableOpacity>
-
-        {/* Divider: Or continue with */}
-        <View style={styles.dividerRow}>
-          <View style={styles.dividerLine} />
-          <Text style={styles.dividerText}>หรือเข้าสู่ระบบด้วย</Text>
-          <View style={styles.dividerLine} />
-        </View>
-
-        {/* Sign in with SUT Mail */}
-        <TouchableOpacity style={styles.sutMailBtn} onPress={handleSignIn} activeOpacity={0.8}>
-          <Icon name="graduation" size={18} color="#C2410C" strokeWidth={2} style={{ marginRight: 8 }} />
-          <Text style={styles.sutMailText}>Sign in with SUT Mail</Text>
-        </TouchableOpacity>
-
-        {/* Social Icons Row (Google, Facebook, iOS / Apple) */}
-        <View style={styles.socialRow}>
-          {/* 1. Google */}
-          <TouchableOpacity
-            style={styles.socialBtn}
-            onPress={handleSignIn}
-            activeOpacity={0.75}
-            accessibilityLabel="Sign in with Google"
-          >
-            <Image
-              source={require('../../../assets/icons/google.png')}
-              style={styles.socialIcon}
-              resizeMode="contain"
-            />
-          </TouchableOpacity>
-
-          {/* 2. Facebook */}
-          <TouchableOpacity
-            style={styles.socialBtn}
-            onPress={handleSignIn}
-            activeOpacity={0.75}
-            accessibilityLabel="Sign in with Facebook"
-          >
-            <Image
-              source={require('../../../assets/icons/facebook.png')}
-              style={styles.socialIcon}
-              resizeMode="contain"
-            />
-          </TouchableOpacity>
-
-          {/* 3. Apple (iOS) */}
-          <TouchableOpacity
-            style={styles.socialBtn}
-            onPress={handleSignIn}
-            activeOpacity={0.75}
-            accessibilityLabel="Sign in with Apple"
-          >
-            <Image
-              source={require('../../../assets/icons/apple.png')}
-              style={styles.socialIcon}
-              resizeMode="contain"
-            />
-          </TouchableOpacity>
-        </View>
 
         {/* Footer: New to SUT Canteen? Sign Up */}
         <View style={styles.footerRow}>
-          <Text style={styles.footerText}>ยังไม่มีบัญชี SUT Canteen? </Text>
+          <Text style={styles.footerText}>
+            {selectedRole === 'merchant' ? 'ต้องการเปิดร้านค้าใหม่? ' : 'ยังไม่มีบัญชีผู้ใช้งาน? '}
+          </Text>
           <TouchableOpacity onPress={onNavigateToSignUp}>
-            <Text style={styles.footerLink}>สมัครสมาชิก (Sign Up)</Text>
+            <Text style={styles.footerLink}>
+              {selectedRole === 'merchant' ? 'สมัครร้านค้า' : 'สมัครสมาชิก'}
+            </Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -417,7 +387,7 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingHorizontal: 20,
-    paddingTop: 36,
+    paddingTop: 48,
     paddingBottom: Platform.OS === 'ios' ? 140 : 160,
     alignItems: 'center',
     maxWidth: 420,
@@ -428,18 +398,26 @@ const styles = StyleSheet.create({
   logoContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    marginBottom: 20,
+    gap: 12,
+    marginBottom: 22,
   },
   bowlIconWrapper: {
-    width: 48,
-    height: 48,
+    width: 52,
+    height: 52,
     borderRadius: 14,
+    overflow: 'hidden',
     backgroundColor: COLORS.primaryLight,
-    justifyContent: 'center',
-    alignItems: 'center',
     borderWidth: 1,
-    borderColor: 'rgba(255, 94, 58, 0.2)',
+    borderColor: 'rgba(255, 94, 58, 0.18)',
+    shadowColor: COLORS.primary,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.16,
+    shadowRadius: 6,
+    elevation: 3,
+  },
+  brandLogoImage: {
+    width: '100%',
+    height: '100%',
   },
   logoTextCol: {
     justifyContent: 'center',
@@ -467,21 +445,14 @@ const styles = StyleSheet.create({
     fontSize: 22,
     ...TYPOGRAPHY.bold,
     textAlign: 'center',
-    marginBottom: 2,
-  },
-  headingHighlight: {
-    color: COLORS.primary,
-    fontSize: 18,
-    ...TYPOGRAPHY.bold,
-    textAlign: 'center',
     marginBottom: 4,
   },
   headingSub: {
     color: COLORS.textSecondary,
-    fontSize: 12,
+    fontSize: 12.5,
     ...TYPOGRAPHY.regular,
     textAlign: 'center',
-    marginBottom: 20,
+    marginBottom: 22,
   },
   roleTabsContainer: {
     flexDirection: 'row',
@@ -617,13 +588,32 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
+  infoBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.primaryLight,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 94, 58, 0.25)',
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    marginBottom: 16,
+  },
+  infoBannerText: {
+    color: COLORS.textPrimary,
+    fontSize: 12,
+    flex: 1,
+    lineHeight: 18,
+  },
   signInBtn: {
     backgroundColor: COLORS.primary,
     height: 48,
     borderRadius: 24,
+    flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
-    marginBottom: 20,
+    gap: 8,
+    marginBottom: 22,
     shadowColor: COLORS.primary,
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.3,
@@ -634,64 +624,6 @@ const styles = StyleSheet.create({
     color: COLORS.textWhite,
     fontSize: 15,
     ...TYPOGRAPHY.bold,
-  },
-  dividerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  dividerLine: {
-    flex: 1,
-    height: 1,
-    backgroundColor: COLORS.border,
-  },
-  dividerText: {
-    color: COLORS.textMuted,
-    fontSize: 11,
-    paddingHorizontal: 12,
-    fontWeight: '500',
-  },
-  sutMailBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    height: 46,
-    borderRadius: 12,
-    marginBottom: 16,
-  },
-  sutMailText: {
-    color: COLORS.textPrimary,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  socialRow: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 16,
-    marginBottom: 24,
-  },
-  socialBtn: {
-    width: 52,
-    height: 44,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    backgroundColor: COLORS.surface,
-    justifyContent: 'center',
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 3,
-    elevation: 1,
-  },
-  socialIcon: {
-    width: 22,
-    height: 22,
   },
   footerRow: {
     flexDirection: 'row',
